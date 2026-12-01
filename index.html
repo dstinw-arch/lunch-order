@@ -1537,19 +1537,22 @@ async function buildSummary(){
 
   const paidCnt = orders.filter(o=>o.paid).length;
   const paidAmt = orders.filter(o=>o.paid).reduce((s,o)=>s+(o.total||0),0);
+  const sumBy = m => orders.filter(o=>o.paid && (o.pay_method||null)===m).reduce((s,o)=>s+(o.total||0),0);
+  const cashAmt=sumBy('cash'), tfAmt=sumBy('transfer'), unkAmt=sumBy(null);
   let payHtml = `<div class="dashed"></div>
     <div style="font-weight:900;color:var(--red);font-size:17px;margin-bottom:4px">【💰 收款狀態】</div>
-    <div class="muted" style="margin-bottom:6px">已收 ${paidCnt}/${orders.length} 人（${money(paidAmt)}／${money(grandAmt)}）${paidCnt===orders.length?' 🎉全收齊':''}</div>`;
+    <div class="muted" style="margin-bottom:2px">已收 ${paidCnt}/${orders.length} 人（${money(paidAmt)}／${money(grandAmt)}）${paidCnt===orders.length?' 🎉全收齊':''}</div>
+    <div class="muted" style="margin-bottom:6px">💵 現金 ${money(cashAmt)}　🏦 轉帳 ${money(tfAmt)}${unkAmt?`　❔未分類 ${money(unkAmt)}`:''}</div>`;
   for(const off of OFFICES){
     const os=orders.filter(o=>o.office===off);
     if(os.length===0) continue;
     payHtml += `<div style="font-weight:900;margin-top:6px">🏢 ${off}</div>`;
     os.forEach(o=>{
+      const pm = o.paid ? (o.pay_method||'unk') : '';
       payHtml += `<div class="list-row">
-        <label style="display:flex;align-items:center;gap:8px;flex:1;cursor:pointer">
-          <input type="checkbox" ${o.paid?'checked':''} onchange="togglePaid('${o.id}',this.checked)" style="width:22px;height:22px;accent-color:var(--green)">
-          <span style="flex:1;${o.paid?'color:#8a7550;text-decoration:line-through':''}">${esc(o.customer_name)}　${money(o.total)}</span>
-        </label>
+        <span style="flex:1;${o.paid?'color:#8a7550;text-decoration:line-through':''}">${esc(o.customer_name)}　${money(o.total)}${pm==='unk'?' <span style="text-decoration:none">❔</span>':''}</span>
+        <button class="chip sp ${pm==='cash'?'on':''}" onclick="setPaid('${o.id}','cash')">💵 現金</button>
+        <button class="chip sp ${pm==='transfer'?'on':''}" onclick="setPaid('${o.id}','transfer')">🏦 轉帳</button>
         <button class="btn sm gray" onclick="delOrder('${o.id}')">✕</button>
       </div>`;
     });
@@ -1583,7 +1586,16 @@ async function delOrder(id){
   buildSummary();
 }
 async function togglePaid(id,checked){
-  const { error } = await sb.from('orders').update({paid:checked}).eq('id',id);
+  const { error } = await sb.from('orders').update({paid:checked, pay_method:null}).eq('id',id);
+  if(error){ toast('更新失敗：'+error.message); return; }
+  buildSummary();
+}
+/* 收款：點「現金」或「轉帳」標記已收；再點一次同一個＝取消（改回未收） */
+async function setPaid(id,method){
+  const o=(window._sumOrders||[]).find(x=>x.id===id);
+  const same = o && o.paid && o.pay_method===method;
+  const row = same ? {paid:false, pay_method:null} : {paid:true, pay_method:method};
+  const { error } = await sb.from('orders').update(row).eq('id',id);
   if(error){ toast('更新失敗：'+error.message); return; }
   buildSummary();
 }
